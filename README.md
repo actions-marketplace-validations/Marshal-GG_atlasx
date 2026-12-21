@@ -91,13 +91,29 @@ To leave a line out of the check, such as one with an example path, add
 ## In CI
 
 ```yaml
-- uses: Marshal-GG/atlasx@v2026.12.5
+- uses: Marshal-GG/atlasx@v2026.12.9
 ```
 
 Each reference to a missing file shows as an annotation on its line of the pull request. The
-inputs are `root`, `exclude` (globs separated by spaces), `links-only` and `version`, and the
-settings in the repository's `pyproject.toml` apply too. In any other CI, run `pipx install atlasx`, then
+inputs are `root`, `exclude` (globs separated by spaces), `links-only`, `version` and `names`
+(`true` to report the names a change removed while a doc still names them), and the settings in
+the repository's `pyproject.toml` apply too. In any other CI, run `pipx install atlasx`, then
 `atlasx check`; `--format github` prints the same annotations for GitHub Actions.
+
+## As a pre-commit hook
+
+With [pre-commit](https://pre-commit.com), add atlasx to `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/Marshal-GG/atlasx
+    rev: v2026.12.9
+    hooks:
+      - id: atlasx
+```
+
+The hook checks the whole repository on every commit, also when no Markdown file changed, since
+renaming a code file can break the docs that name it.
 
 ## With an AI model
 
@@ -106,6 +122,21 @@ It follows the Agent Skills format, so you can copy its folder into your tool's 
 The agent then runs atlasx after it renames files or writes docs, finds where each missing file
 went, and fixes the doc.
 
+## The atlas
+
+atlasx also keeps a map of your Python code and docs, to ask before you change something:
+
+```sh
+atlasx find Ledger.balance        # where is it defined?
+atlasx dependents ledger.report   # which files import it?
+atlasx docs Ledger                # which docs mention it?
+atlasx tests Ledger.balance       # which tests cover it?
+atlasx duplicates                 # what is defined twice?
+```
+
+`atlasx mcp` answers the same questions for a coding agent, over MCP. See
+[the atlas](https://github.com/Marshal-GG/atlasx/blob/main/docs/01_guide/03_the_atlas.md).
+
 ## Options
 
 | Option | What it does |
@@ -113,6 +144,8 @@ went, and fixes the doc.
 | `--root PATH` | The repository to check. Default: the current folder. |
 | `--exclude GLOB` | Skip matching Markdown files, at the top of the repository or in any folder. You can give it more than once. |
 | `--links-only` | Check links only, not paths written as code. |
+| `--since REV` | Also report the functions, classes and settings that the Python code defined at `REV` and no longer defines, where a doc still names them in code, such as `` `refund()` ``. |
+| `--names-exclude GLOB` | With `--since`, check no names in matching Markdown files; their paths are still checked. Changelogs, release notes, and migration and upgrade guides are always left out of the names check. |
 | `--json` | Print the findings as JSON instead. |
 | `--format FORMAT` | `text` (the default), or `github` for one `::error` annotation per finding, which GitHub Actions shows on the pull request. Cannot be combined with `--json`. |
 

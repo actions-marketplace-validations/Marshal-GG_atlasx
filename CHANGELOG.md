@@ -4,6 +4,41 @@ Versions are YEAR.MONTH.PATCH, worked out from the `VERSION` file and the releas
 
 ## Unreleased
 
+## 2026.12.9 (2026-12-21)
+
+- The atlas, a map of your Python code and Markdown docs: `atlasx find`, `dependents`, `docs`,
+  `tests` and `duplicates` say where a name is defined, which files depend on it, which docs
+  mention it, which tests cover it, and what is defined twice. `atlasx mcp` answers the same
+  questions over MCP, for a coding agent. The map is kept in `.atlasx/index.json` and brought up
+  to date before every answer; `atlasx index` writes it on its own. New settings in
+  `[tool.atlasx]`: `records`, `tests`, `python-roots` and `index`.
+
+## 2026.12.8 (2026-12-21)
+
+- The `src` and `href` of HTML written in Markdown, such as `<img src="docs/assets/banner-light.png">`,
+  and the first image of a `srcset`, are checked as links are; HTML in code blocks and code spans is
+  left alone (#17).
+
+## 2026.12.7 (2026-12-21)
+
+- `atlasx check --since <rev>` also reports the functions, classes and settings that your Python
+  code defined at `<rev>` and no longer defines, wherever a doc still names them in code, such as
+  `` `refund()` `` or `` `Ledger.post` ``. A name that moved to another file is not reported.
+  Without `--since`, atlasx checks paths only, as before.
+- With `--since`, docs about the past, such as changelogs, release notes, and migration and
+  upgrade guides, are not checked for names, as they name removed code on purpose; their paths
+  still are. `names-exclude` in `[tool.atlasx]`, or `--names-exclude`, leaves any other doc out of
+  the names check.
+- The GitHub Action's `names` input, `true` to check names on a pull request against its base,
+  and on a push against the commit it started from; check out with `fetch-depth: 0`.
+
+## 2026.12.6 (2026-12-20)
+
+- atlasx runs as a [pre-commit](https://pre-commit.com) hook, `id: atlasx`, on the whole
+  repository on every commit (#16).
+- A link whose text wraps onto the next line of a paragraph, such as `[development` then
+  `guide](docs/guide.md)`, is checked, and reported on the line that holds its target (#15).
+
 ## 2026.12.5 (2026-12-20)
 
 - In a git repository, a link or path whose letter case differs from the file's is reported on

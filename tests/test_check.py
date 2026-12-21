@@ -428,3 +428,69 @@ def test_git_paths_reject_case_mismatches_even_on_case_insensitive_disks(tmp_pat
     assert not tree.exists("Docs/setup.md")
     assert not tree.exists("docs")
     assert tree.exists("untracked-output.html")
+
+
+def test_a_link_wrapped_onto_the_next_line_is_checked(tmp_path):
+    write(tmp_path, "docs/real.md")
+    write(
+        tmp_path,
+        "README.md",
+        "See the [development\nguide](docs/guide.md) first, and the [real\nguide](docs/real.md).\n",
+    )
+    assert found(tmp_path) == [("README.md", 2, "docs/guide.md", "link")]
+
+
+def test_a_link_wrapped_twice_is_reported_on_the_line_of_its_target(tmp_path):
+    write(
+        tmp_path,
+        "README.md",
+        "Intro.\n\nRead [the long\ndevelopment\nguide](docs/guide.md) before you start.\n",
+    )
+    assert found(tmp_path) == [("README.md", 5, "docs/guide.md", "link")]
+
+
+def test_a_bracket_that_closes_no_link_is_not_joined_to_a_later_target(tmp_path):
+    write(
+        tmp_path,
+        "README.md",
+        "A [note\nthat ends] here, then later text\nand a plain ](docs/gone.md) fragment.\n",
+    )
+    assert found(tmp_path) == []
+
+
+def test_a_wrapped_link_stops_at_the_end_of_its_paragraph(tmp_path):
+    write(tmp_path, "README.md", "An open [bracket\n\nguide](docs/guide.md) in the next one.\n")
+    write(tmp_path, "docs/notes.md", "A [heading break\n# Title\nguide](gone.md)\n")
+    write(tmp_path, "docs/fence.md", "A [fence break\n```\ncode\n```\nguide](gone.md)\n")
+    assert found(tmp_path) == []
+
+
+def test_the_ignore_marker_on_the_target_line_still_silences_a_wrapped_link(tmp_path):
+    write(
+        tmp_path,
+        "README.md",
+        "See the [development\nguide](docs/guide.md) <!-- atlasx: ignore -->\n",
+    )
+    assert found(tmp_path) == []
+
+
+def test_html_attributes_are_checked_as_links(tmp_path):
+    write(
+        tmp_path,
+        "docs/guide.md",
+        "<picture>\n"
+        '  <source srcset="present.webp 1x, ignored.webp 2x">\n'
+        '  <source srcset="missing.webp 1x, ignored.webp 2x">\n'
+        "  <img src='missing.png' alt=\"literal src='not-a-link.png'\">\n"
+        "</picture>\n"
+        '<a href="../manual.html">Manual</a>\n'
+        '<img src="https://example.com/photo.png">\n'
+        '`<img src="in-code.png">`\n'
+        '```html\n<img src="in-fence.png">\n```\n',
+    )
+    write(tmp_path, "docs/present.webp")
+    assert found(tmp_path, links_only=True) == [
+        ("docs/guide.md", 3, "docs/missing.webp", "link"),
+        ("docs/guide.md", 4, "docs/missing.png", "link"),
+        ("docs/guide.md", 6, "manual.html", "link"),
+    ]

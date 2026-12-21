@@ -6,9 +6,11 @@ cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
 expect: FAILED tests/test_check.py::test_fenced_code_blocks_are_skipped
 --- old
             fence = opening.group(1)
+            opened = ""
             continue
 --- new
             fence = ""
+            opened = ""
 --- end
 
 === a line with the marker is not checked
@@ -136,9 +138,9 @@ file: src/atlasx/check.py
 cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
 expect: FAILED tests/test_check.py::test_a_reference_definition_is_checked
 --- old
-        if "`" not in line and "](" not in line and "]:" not in line:
+        if "`" not in line and "](" not in line and "]:" not in line and "<" not in line:
 --- new
-        if "`" not in line and "](" not in line:
+        if "`" not in line and "](" not in line and "<" not in line:
 --- end
 
 === an indented fence is still a fence
@@ -156,9 +158,9 @@ file: src/atlasx/check.py
 cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
 expect: FAILED tests/test_check.py::test_a_reference_definition_is_checked
 --- old
-        if "](" in line or "]:" in line:
+        if "](" in line or "]:" in line or "<" in line:
 --- new
-        if "](" in line:
+        if "](" in line or "<" in line:
 --- end
 
 === NO_COLOR keeps a terminal plain
@@ -206,7 +208,7 @@ file: src/atlasx/cli.py
 cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
 expect: FAILED tests/test_check.py::test_invalid_settings_are_reported_on_stderr
 --- old
-        if key not in ("exclude", "links-only"):
+        if key not in (*_LISTS, "links-only", "index"):
             raise ValueError(f"unknown setting in [tool.atlasx]: {key}")
 --- new
         pass
@@ -253,4 +255,1447 @@ expect: FAILED tests/test_docs.py::test_the_action_is_pinned_to_the_latest_relea
 ## Unreleased
 
 ## 2099.1.0 (2099-01-01)
+--- end
+
+=== a link whose text wraps onto the next line is checked
+file: src/atlasx/check.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
+expect: FAILED tests/test_check.py::test_a_link_wrapped_onto_the_next_line_is_checked
+--- old
+            if earlier:
+--- new
+            if False:
+--- end
+
+=== a link between docs stays a link to the file
+file: scripts/wiki.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_wiki.py
+expect: FAILED tests/test_wiki.py::test_each_kind_of_link_is_turned_into_its_wiki_address
+--- old
+        if resolved in self.names:
+            return self.names[resolved] + anchor
+--- new
+--- end
+
+=== a link to the docs index is not the home page
+file: scripts/wiki.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_wiki.py
+expect: FAILED tests/test_wiki.py::test_each_kind_of_link_is_turned_into_its_wiki_address
+--- old
+        if resolved == "docs/README.md":
+            return "Home" + anchor
+--- new
+--- end
+
+=== a picture is linked as a page, not shown
+file: scripts/wiki.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_wiki.py
+expect: FAILED tests/test_wiki.py::test_each_kind_of_link_is_turned_into_its_wiki_address
+--- old
+            kind = "raw" if posixpath.splitext(resolved)[1].lower() in _IMAGES else "blob"
+--- new
+            kind = "blob"
+--- end
+
+=== a link to a missing file is published
+file: scripts/wiki.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_wiki.py
+expect: FAILED tests/test_wiki.py::test_a_link_to_a_file_that_does_not_exist_stops_the_build
+--- old
+        raise WikiError(f"a link to {target} in {folder} leads to {resolved}, which does not exist")
+--- new
+        return target
+--- end
+
+=== a link out of the repository is published
+file: scripts/wiki.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_wiki.py
+expect: FAILED tests/test_wiki.py::test_a_link_that_leaves_the_repository_stops_the_build
+--- old
+        if resolved == ".." or resolved.startswith("../"):
+--- new
+        if False:
+--- end
+
+=== a link written as code is rewritten
+file: scripts/wiki.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_wiki.py
+expect: FAILED tests/test_wiki.py::test_links_in_code_are_left_as_they_are
+--- old
+        for code in _CODE.finditer(line):
+--- new
+        for code in []:
+--- end
+
+=== a link in a code block is rewritten
+file: scripts/wiki.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_wiki.py
+expect: FAILED tests/test_wiki.py::test_links_in_code_are_left_as_they_are
+--- old
+            if opening:
+                fence = opening.group(1)
+--- new
+            if False:
+                fence = opening.group(1)
+--- end
+
+=== a doc the index leaves out is published with no way to it
+file: scripts/wiki.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_wiki.py
+expect: FAILED tests/test_wiki.py::test_a_doc_the_index_leaves_out_stops_the_build
+--- old
+    if left_out:
+--- new
+    if False:
+--- end
+
+=== a title no page can be named by is used
+file: scripts/wiki.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_wiki.py
+expect: FAILED tests/test_wiki.py::test_a_title_no_page_can_be_named_by_is_refused
+--- old
+    if not _PAGE_TITLE.fullmatch(title):
+--- new
+    if False:
+--- end
+
+=== names: a name that moved is not reported
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_name_that_moved_to_another_file_is_not_reported
+--- old
+        if entry.qualname[-1] in still or (doc, number, name) in seen:
+--- new
+        if (doc, number, name) in seen:
+--- end
+
+=== names: a name twice on a line is reported once
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_name_twice_on_a_line_is_reported_once
+--- old
+        if entry.qualname[-1] in still or (doc, number, name) in seen:
+--- new
+        if entry.qualname[-1] in still:
+--- end
+
+=== names: a name moved into a file not yet added to git is found
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_name_that_moved_to_another_file_is_not_reported
+--- old
+_GREP = ("grep", "-z", "-l", "-w", "-F", "--untracked")
+--- new
+_GREP = ("grep", "-z", "-l", "-w", "-F")
+--- end
+
+=== names: a file elsewhere that cannot be read still counts as defining
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_file_elsewhere_that_cannot_be_read_still_counts_as_defining
+--- old
+            still.update(name for name in names if re.search(rf"\b{re.escape(name)}\b", text))
+--- new
+            pass
+--- end
+
+=== names: a name still imported where it was is not reported
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_name_still_imported_where_it_was_is_not_reported
+--- old
+    if imports and isinstance(node, ast.ImportFrom):
+--- new
+    if False:
+--- end
+
+=== names: a star import can still supply the name
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_star_import_may_still_supply_the_name
+--- old
+        if isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names):
+--- new
+        if False:
+--- end
+
+=== names: a module __getattr__ can still supply the name
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_module_getattr_may_still_supply_the_name
+--- old
+        if "__getattr__" in names:
+--- new
+        if False:
+--- end
+
+=== names: a changed file that may define any name now is left alone
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_star_import_may_still_supply_the_name
+--- old
+            if bound is None:
+                # Not readable now, or able to define any name at run time: no telling.
+                continue
+            now = bound
+--- new
+            now = bound or set()
+--- end
+
+=== names: a name after another module is not ours
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_name_written_after_another_module_is_not_ours
+--- old
+    return not prefix or ".".join(prefix) in entry.modules
+--- new
+    return True
+--- end
+
+=== names: a class that went takes its attributes
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_class_that_went_takes_its_attributes
+--- old
+    classes = [entry for entry in gone if entry.is_class]
+--- new
+    classes = []
+--- end
+
+=== names: Python's own names are not counted
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_python_s_own_names_and_script_only_names_are_not_counted
+--- old
+            if not _dunder(name):
+--- new
+            if True:
+--- end
+
+=== names: what runs only as a script defines nothing
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_python_s_own_names_and_script_only_names_are_not_counted
+--- old
+        if isinstance(node, ast.If) and _is_main_guard(node.test):
+--- new
+        if False:
+--- end
+
+=== names: a package further out is not where the name was
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_name_written_after_another_module_is_not_ours
+--- old
+    tails.update(".".join(package[start:]) for start in range(len(package)))
+--- new
+    tails.update(".".join(parts[:end]) for end in range(1, len(parts)))
+    tails.update(".".join(package[start:]) for start in range(len(package)))
+--- end
+
+=== names: a module of the same name is still there
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_module_of_the_same_name_is_still_there
+--- old
+    found = names & modules
+--- new
+    found = set()
+--- end
+
+=== names: a package the code imported is not a name of the code
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_package_the_code_imported_is_not_a_name_of_the_code
+--- old
+    for name in imported:
+        found.pop((name,), None)
+--- new
+--- end
+
+=== names: code blocks are skipped
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_code_blocks_ignored_lines_and_excluded_docs_are_skipped
+--- old
+            fence = opening.group(1)
+            continue
+        if IGNORE_MARKER in line or "`" not in line:
+--- new
+            continue
+        if IGNORE_MARKER in line or "`" not in line:
+--- end
+
+=== names: a line with the marker is not checked
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_code_blocks_ignored_lines_and_excluded_docs_are_skipped
+--- old
+        if IGNORE_MARKER in line or "`" not in line:
+--- new
+        if "`" not in line:
+--- end
+
+=== names: excluded docs are not read
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_code_blocks_ignored_lines_and_excluded_docs_are_skipped
+--- old
+    for doc in markdown_files(root, excludes):
+--- new
+    for doc in markdown_files(root, ()):
+--- end
+
+=== names: a folder inside a repository reads its own files at the base
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_folder_inside_a_repository_can_be_checked
+--- old
+    prefix = (_git(root, "rev-parse", "--show-prefix") or "").strip()
+--- new
+    prefix = ""
+--- end
+
+=== names: compared from where the branches meet
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_names_are_compared_from_where_the_branches_meet
+--- old
+    return meeting.strip()
+--- new
+    return commit.strip()
+--- end
+
+=== names: --since outside git is refused
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_revision_that_cannot_be_used_is_refused
+--- old
+    if (_git(root, "rev-parse", "--is-inside-work-tree") or "").strip() != "true":
+--- new
+    if False:
+--- end
+
+=== names: a revision that cannot be used stops the command
+file: src/atlasx/cli.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_the_command_refuses_a_revision_it_cannot_use
+--- old
+        except RevisionError as error:
+            print(f"atlasx: {error}", file=sys.stderr)
+            return 2
+--- new
+        except RevisionError:
+            names = []
+--- end
+
+=== names: a doc about the past is not read for names
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_docs_about_the_past_are_not_read_for_names
+--- old
+        if about_the_past(doc):
+            continue
+--- new
+--- end
+
+=== names: changelogs, release notes and news are about the past
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_docs_about_the_past_are_not_read_for_names
+--- old
+        if word in PAST_DOC_NAMES or any(piece in word for piece in PAST_DOC_PARTS):
+--- new
+        if any(piece in word for piece in PAST_DOC_PARTS):
+--- end
+
+=== names: migration and upgrade guides are about the past
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_docs_about_the_past_are_not_read_for_names
+--- old
+PAST_DOC_PARTS = ("migrat", "upgrad")
+--- new
+PAST_DOC_PARTS = ()
+--- end
+
+=== names: a name of the past must be the whole name
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_only_names_of_the_past_are_taken_for_the_past
+--- old
+        if word in PAST_DOC_NAMES or any(piece in word for piece in PAST_DOC_PARTS):
+--- new
+        if any(name in word for name in PAST_DOC_NAMES) or any(p in word for p in PAST_DOC_PARTS):
+--- end
+
+=== names: names-exclude leaves a doc out of the names check
+file: src/atlasx/names.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_doc_can_be_left_out_of_the_names_check_alone
+--- old
+        if _excluded(doc, names_excludes):
+            continue
+--- new
+--- end
+
+=== names: the names-exclude setting is used
+file: src/atlasx/cli.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_doc_can_be_left_out_of_the_names_check_alone
+--- old
+                root, args.since, excludes, names_exclude + tuple(args.names_exclude)
+--- new
+                root, args.since, excludes, tuple(args.names_exclude)
+--- end
+
+=== names: --names-exclude is used
+file: src/atlasx/cli.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_doc_can_be_left_out_of_the_names_check_alone
+--- old
+                root, args.since, excludes, names_exclude + tuple(args.names_exclude)
+--- new
+                root, args.since, excludes, names_exclude
+--- end
+
+=== names: a names-exclude that is not a list of globs is refused
+file: src/atlasx/cli.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_names.py
+expect: FAILED tests/test_names.py::test_a_names_exclude_that_is_not_a_list_of_globs_is_refused
+--- old
+            raise ValueError(f"tool.atlasx.{key} must be a list of strings")
+--- new
+            value = []
+--- end
+
+=== atlas: an unchanged file is not read again
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_an_unchanged_file_is_not_read_again
+--- old
+            if isinstance(entry, dict) and entry.get("sha1") == digest:
+--- new
+            if False:
+--- end
+
+=== atlas: a file that went is dropped
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_a_file_that_went_is_dropped
+--- old
+        done.dropped += sorted(set(before) - set(after))
+--- new
+        done.dropped += []
+--- end
+
+=== atlas: an index of another format is read again
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_an_index_of_another_format_is_read_again_from_scratch
+--- old
+        or index.get("atlasx_index") != FORMAT
+--- new
+        or False
+--- end
+
+=== atlas: a damaged index is read again
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_a_damaged_index_is_read_again_from_scratch
+--- old
+    except (OSError, UnicodeError, ValueError):
+        return empty()
+--- new
+    except (OSError, UnicodeError):
+        return empty()
+--- end
+
+=== atlas: the index's own folder is kept out of git
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_the_index_is_written_once_and_kept_out_of_git
+--- old
+    if own_folder:
+--- new
+    if False:
+--- end
+
+=== atlas: a folder of the user's is not kept out of git
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_the_index_can_be_written_elsewhere
+--- old
+        save(path, done.index, root / DEFAULT_INDEX == path)
+--- new
+        save(path, done.index, True)
+--- end
+
+=== atlas: the index is written in sorted order
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_the_index_is_written_in_sorted_order
+--- old
+            names = sorted(value)
+--- new
+            names = list(value)
+--- end
+
+=== atlas: methods such as __init__ are left out
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_names_such_as_init_are_left_out
+--- old
+            elif isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                if not _dunder(child.name):
+--- new
+            elif isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                if True:
+--- end
+
+=== atlas: settings such as __all__ are left out
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_names_such_as_init_are_left_out
+--- old
+            for bound in _top_names(node, imports=False):
+                if not _dunder(bound):
+--- new
+            for bound in _top_names(node, imports=False):
+                if True:
+--- end
+
+=== atlas: imports inside functions are read
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_imports_inside_functions_are_read
+--- old
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+--- new
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+--- end
+
+=== atlas: a relative import keeps its level
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_a_relative_import_keeps_its_level
+--- old
+            found.append([node.module or "", node.level, names, node.lineno, None])
+--- new
+            found.append([node.module or "", 0, names, node.lineno, None])
+--- end
+
+=== atlas: a name given to getattr counts as a use
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_the_names_used_include_attributes_and_names_given_as_text
+--- old
+            found.update(_text_names([node.args[1]]))
+--- new
+            pass
+--- end
+
+=== atlas: a name listed in __all__ counts as a use
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_the_names_used_include_attributes_and_names_given_as_text
+--- old
+                    found.update(_text_names(value.elts))
+--- new
+                    pass
+--- end
+
+=== atlas: other text is not a use
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_the_names_used_include_attributes_and_names_given_as_text
+--- old
+        elif isinstance(node, ast.Assign | ast.AugAssign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(target, ast.Name) and target.id == "__all__" for target in targets):
+--- new
+        elif isinstance(node, ast.Assign | ast.AugAssign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if True:
+--- end
+
+=== atlas: a file that is not Python says why
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_a_file_that_is_not_python_is_kept_with_the_reason
+--- old
+        return {"error": _why_unreadable(data)}
+--- new
+        return {"defines": [], "imports": [], "uses": []}
+--- end
+
+=== atlas: fenced code is skipped in docs
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_fenced_code_is_skipped_in_docs
+--- old
+            fence = opening.group(1)
+--- new
+            fence = ""
+--- end
+
+=== atlas: a line with the marker is skipped in docs
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_a_line_with_the_marker_is_skipped_in_docs
+--- old
+        if IGNORE_MARKER in line:
+            continue
+--- new
+        if False:
+            continue
+--- end
+
+=== atlas: a link out of the root is not a path
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_web_links_footnotes_and_links_out_of_the_root_are_not_paths
+--- old
+    if joined == ".." or joined.startswith("../"):
+--- new
+    if False:
+--- end
+
+=== atlas: a footnote is not a link
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_web_links_footnotes_and_links_out_of_the_root_are_not_paths
+--- old
+_REFERENCE_DEF = re.compile(r"^ {0,3}\[(?!\^)[^\]\n]+\]:\s*(<[^>\n]+>|\S+)")
+--- new
+_REFERENCE_DEF = re.compile(r"^ {0,3}\[[^\]\n]+\]:\s*(<[^>\n]+>|\S+)")
+--- end
+
+=== atlas: a path in code is also read from the doc's folder
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_a_doc_cites_paths_in_links_and_code
+--- old
+    if folder and from_folder is not None and from_folder not in found:
+--- new
+    if False:
+--- end
+
+=== atlas: a path starting ./ is read only from the doc's folder
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_a_doc_cites_paths_in_links_and_code
+--- old
+    if path.startswith(("./", "../")):
+        resolved = _join(folder, path)
+--- new
+    if False:
+        resolved = _join(folder, path)
+--- end
+
+=== atlas: a link starting / is read from the root
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_a_doc_cites_paths_in_links_and_code
+--- old
+                start = "" if link.startswith("/") else folder
+--- new
+                start = folder
+--- end
+
+=== atlas: a link whose text wraps is read
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_a_link_whose_text_wraps_is_read
+--- old
+_LINK_END = re.compile(r"\]\(\s*(<[^>\n]+>|[^)\s]+)")
+--- new
+_LINK_END = re.compile(r"\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\s]+)")
+--- end
+
+=== atlas: a file name in code is a path
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_a_file_name_in_code_is_a_path_not_a_name
+--- old
+    if _FILE_NAME.match(text) and text.rsplit(".", 1)[1].lower() in _FILE_EXTENSIONS:
+--- new
+    if False:
+--- end
+
+=== atlas: excluded docs are not read
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_excluded_docs_are_not_read
+--- old
+    docs = markdown_files(root, settings.exclude, tree)
+--- new
+    docs = markdown_files(root, (), tree)
+--- end
+
+=== atlas: files git ignores are not read
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_files_git_ignores_are_not_read
+--- old
+    if tree.in_git:
+        return sorted(name for name in tree.files if name.endswith(".py"))
+--- new
+    if False:
+        return sorted(name for name in tree.files if name.endswith(".py"))
+--- end
+
+=== atlas: a listed file that cannot be read is left out
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_a_listed_file_that_cannot_be_read_is_left_out
+--- old
+                # Listed by git and gone from the disk: not there to describe.
+                continue
+--- new
+                # Listed by git and gone from the disk: not there to describe.
+                raise
+--- end
+
+=== atlas: index --check writes nothing
+file: src/atlasx/cli.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_index_check_finds_an_index_out_of_date_and_writes_nothing
+--- old
+        done = atlas.refresh(root, settings, write=not args.check)
+--- new
+        done = atlas.refresh(root, settings, write=True)
+--- end
+
+=== atlas: index --check fails on an index out of date
+file: src/atlasx/cli.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_index_check_finds_an_index_out_of_date_and_writes_nothing
+--- old
+        if done.changed:
+--- new
+        if False:
+--- end
+
+=== atlas: an index setting that is not text is refused
+file: src/atlasx/cli.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_invalid_atlas_settings_are_refused
+--- old
+    if not isinstance(settings.get("index", ""), str):
+--- new
+    if False:
+--- end
+
+=== atlas: the index setting is read from pyproject.toml
+file: src/atlasx/cli.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_index_reads_its_settings_from_pyproject
+--- old
+    index = args.index or settings.get("index") or atlas.DEFAULT_INDEX
+--- new
+    index = args.index or atlas.DEFAULT_INDEX
+--- end
+
+=== HTML links are silently ignored
+file: src/atlasx/check.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
+expect: FAILED tests/test_check.py::test_html_attributes_are_checked_as_links
+--- old
+            targets.extend(parser.targets)
+--- new
+            pass
+--- end
+
+=== questions: a module is named from the first folder that is not a package
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_a_module_is_named_from_the_first_folder_that_is_not_a_package
+--- old
+        while folder and folder in self.packages:
+--- new
+        while False:
+--- end
+
+=== questions: python-roots say where imports start
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_python_roots_say_where_imports_start
+--- old
+        held = [root for root in self.settings.python_roots if name.startswith(root + "/")]
+--- new
+        held = []
+--- end
+
+=== questions: an import reaches a package without an init file
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_an_import_reaches_a_package_without_an_init_file
+--- old
+        for candidate in (base + ".py", posixpath.join(base, "__init__.py")):
+--- new
+        for candidate in (posixpath.join(base, "__init__.py"),):
+--- end
+
+=== questions: a relative import climbs a folder for each dot
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_relative_imports_reach_their_files
+--- old
+            for _ in range(level - 1):
+                folder = posixpath.dirname(folder)
+--- new
+            for _ in range(0):
+                folder = posixpath.dirname(folder)
+--- end
+
+=== questions: importing a module from its package reaches both
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_importing_a_module_from_its_package_reaches_both
+--- old
+            if submodule is not None:
+                reached.append((submodule, [], called))
+--- new
+            if False:
+                reached.append((submodule, [], called))
+--- end
+
+=== questions: an import two files could satisfy is left out
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_an_import_two_files_could_satisfy_is_left_out
+--- old
+            self._elsewhere[dotted] = found.pop() if len(found) == 1 else None
+--- new
+            self._elsewhere[dotted] = sorted(found)[0] if found else None
+--- end
+
+=== questions: another import folder is tried
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_a_module_in_another_import_folder_is_found_when_only_one_has_it
+--- old
+            found = {self._file(dotted, root) for root in self._all_roots} - {None}
+--- new
+            found = set()
+--- end
+
+=== questions: the standard library is looked for only in the importer's folder
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_the_standard_library_is_not_looked_for_in_other_folders
+--- old
+        if own is not None or dotted.split(".")[0] in _STANDARD_LIBRARY:
+--- new
+        if own is not None:
+--- end
+
+=== questions: find matches a method by its own name
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_find_matches_a_method_by_its_own_name_or_with_its_class
+--- old
+                if qualname[-len(parts) :] == parts:
+--- new
+                if qualname == parts:
+--- end
+
+=== questions: find needs the right module before a name
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_find_needs_the_right_module_before_a_name
+--- old
+        return not prefix or ".".join(prefix) in _module_names(file)
+--- new
+        return True
+--- end
+
+=== questions: find offers close names
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_find_offers_close_names_when_nothing_matches
+--- old
+    hint = f" Did you mean {', '.join(close)}?" if close else ""
+--- new
+    hint = ""
+--- end
+
+=== questions: a file name names the files that have it
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_find_takes_a_path_or_the_end_of_one
+--- old
+            matching = [name for name in everything if name.endswith("/" + path)]
+--- new
+            matching = []
+--- end
+
+=== questions: find says a name is defined in more than one file
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_find_says_when_a_name_is_defined_in_more_than_one_file
+--- old
+    if len(named) == 1 and places > 1:
+--- new
+    if False:
+--- end
+
+=== questions: the files that could not be read are named
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_find_names_the_files_it_could_not_read
+--- old
+    unreadable = atlas.unreadable()
+    if not unreadable:
+--- new
+    unreadable = atlas.unreadable()
+    if True:
+--- end
+
+=== questions: dependents of a name must use it
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_dependents_of_a_name_import_it_or_import_its_module_and_use_it
+--- old
+                elif edge.reached_as and f"{edge.reached_as}.{owner}" in uses:
+--- new
+                elif edge.reached_as:
+--- end
+
+=== questions: dependents follow a name through a package
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_dependents_follow_a_name_through_the_package_that_imports_it
+--- old
+                    providers[edge.importer] = self.modules[edge.importer]
+                    queue.append(edge.importer)
+--- new
+                    pass
+--- end
+
+=== questions: dependents of a method must use its name
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_dependents_of_a_method_must_use_its_name
+--- old
+                if len(definition.parts) > 1 and last not in uses:
+--- new
+                if False:
+--- end
+
+=== questions: a use in the name's own file is a dependent
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_dependents_include_a_use_in_the_name_s_own_file
+--- old
+        if last in own:
+--- new
+        if False:
+--- end
+
+=== questions: something unknown is not answered with none
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_dependents_of_something_unknown_are_not_none
+--- old
+    files = [name for name in files if name in atlas.python]
+    if not files and not definitions:
+        return _unknown(atlas, question, text)
+--- new
+    files = [name for name in files if name in atlas.python]
+--- end
+
+=== questions: each row says which thing it is about
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_dependents_say_which_thing_a_row_is_about_when_a_name_means_two
+--- old
+    several = len(files) + len(definitions) > 1
+--- new
+    several = False
+--- end
+
+=== questions: a doc cites a file name no other file has
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_docs_cite_a_file_by_its_path_or_a_file_name_no_other_file_has
+--- old
+            posixpath.basename(name) for name in files if basenames[posixpath.basename(name)] == 1
+--- new
+            posixpath.basename(name) for name in files
+--- end
+
+=== questions: a doc cites a method only with its class
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_docs_cite_a_name_written_as_code
+--- old
+        qualname = definition.parts
+        size = len(qualname)
+--- new
+        qualname = definition.parts[-1:]
+        size = len(qualname)
+--- end
+
+=== questions: a doc cites a class with what belongs to it
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_docs_cite_a_name_written_as_code
+--- old
+            if start + size < len(parts) and definition.kind != "class":
+--- new
+            if start + size < len(parts):
+--- end
+
+=== questions: a doc cites a module by its dotted name
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_docs_cite_a_name_written_as_code
+--- old
+                if name in modules or any(
+--- new
+                if any(
+--- end
+
+=== questions: records of the past are kept apart
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_docs_keep_records_of_the_past_apart
+--- old
+            or about_the_past(doc)
+--- new
+            or False
+--- end
+
+=== questions: records can be added in the settings
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_docs_keep_records_of_the_past_apart
+--- old
+            or _excluded(doc, self.settings.records)
+--- new
+            or False
+--- end
+
+=== questions: a doc naming its own path does not mention itself
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_a_doc_naming_its_own_path_does_not_mention_itself
+--- old
+                if path != doc and (path in wanted_paths or path in wanted_bare):
+--- new
+                if path in wanted_paths or path in wanted_bare:
+--- end
+
+=== questions: tests are test files only
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_tests_are_the_test_files_that_depend_on_it
+--- old
+            if tests_only and not atlas.is_test(importer):
+                continue
+--- new
+            if False:
+                continue
+--- end
+
+=== questions: tests can be added in the settings
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_tests_are_the_test_files_that_depend_on_it
+--- old
+            or _excluded(name, self.settings.tests)
+--- new
+            or False
+--- end
+
+=== questions: a test folder makes a test file
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_test_files_are_known_by_their_name_or_folder
+--- old
+            any(part in ("test", "tests") for part in parts[:-1])
+--- new
+            any(part == "tests" for part in parts[:-1])
+--- end
+
+=== questions: conftest.py is a test file
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_test_files_are_known_by_their_name_or_folder
+--- old
+            or leaf == "conftest.py"
+--- new
+            or False
+--- end
+
+=== questions: duplicates leave tests out
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_duplicates_are_functions_and_classes_defined_in_two_files
+--- old
+        if atlas.is_test(definition.file) or len(name.lstrip("_")) < 2:
+--- new
+        if len(name.lstrip("_")) < 2:
+--- end
+
+=== questions: duplicates leave methods out
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_duplicates_are_functions_and_classes_defined_in_two_files
+--- old
+        if definition.kind not in ("function", "class") or len(definition.parts) > 1:
+--- new
+        if definition.kind not in ("function", "class", "method"):
+--- end
+
+=== questions: duplicates count files, not definitions
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_two_definitions_in_one_file_are_not_duplicates
+--- old
+        if len({definition.file for definition in found}) > 1
+--- new
+        if len(found) > 1
+--- end
+
+=== questions: a question brings the atlas up to date
+file: src/atlasx/cli.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_a_question_on_the_command_line_brings_the_atlas_up_to_date
+--- old
+        done = atlas.refresh(root, settings)
+    except OSError:
+--- new
+        stored = atlas.index_path(root, settings)
+        done = atlas.Refresh(atlas.load(stored)) if stored.is_file() else atlas.refresh(root, settings)
+    except OSError:
+--- end
+
+=== questions: a question is answered when the index cannot be written
+file: src/atlasx/cli.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_a_question_is_answered_when_the_index_cannot_be_written
+--- old
+        done = atlas.refresh(root, settings, write=False)
+    known
+--- new
+        raise
+    known
+--- end
+
+=== mcp: a supported protocol version is agreed
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_initialize_agrees_a_protocol_version
+--- old
+                    "protocolVersion": asked if asked in VERSIONS else VERSIONS[-1],
+--- new
+                    "protocolVersion": VERSIONS[-1],
+--- end
+
+=== mcp: an unknown protocol version gets the newest
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_initialize_agrees_a_protocol_version
+--- old
+                    "protocolVersion": asked if asked in VERSIONS else VERSIONS[-1],
+--- new
+                    "protocolVersion": asked,
+--- end
+
+=== mcp: a notification gets no reply
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_a_notification_gets_no_reply
+--- old
+        if "id" not in message:
+            # A notification, such as notifications/initialized, never gets a reply.
+            return None
+--- new
+        if False:
+            return None
+--- end
+
+=== mcp: a reply from the client gets no reply
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_a_reply_from_the_client_gets_no_reply
+--- old
+        if "method" not in message and ("result" in message or "error" in message):
+--- new
+        if False:
+--- end
+
+=== mcp: a message that is not a JSON-RPC object is refused
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_a_message_that_is_not_a_request_object_is_refused
+--- old
+        if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+--- new
+        if not isinstance(message, dict):
+--- end
+
+=== mcp: params that are not an object are refused
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_params_that_are_not_an_object_are_refused
+--- old
+        if not isinstance(params, dict):
+            return _error(ident, -32602, "params must be an object")
+--- new
+        if False:
+            return _error(ident, -32602, "params must be an object")
+--- end
+
+=== mcp: ping is answered
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_ping_is_answered
+--- old
+        if method == "ping":
+            return _result(ident, {})
+--- new
+        if False:
+            return _result(ident, {})
+--- end
+
+=== mcp: a line that is not JSON is refused
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_a_line_that_is_not_json_is_refused_and_the_server_goes_on
+--- old
+            reply: dict | None = _error(None, -32700, "parse error: a line is not JSON")
+--- new
+            continue
+--- end
+
+=== mcp: a failure inside a question does not end the server
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_a_failure_inside_a_question_does_not_end_the_server
+--- old
+            except Exception as error:
+                # One bad message
+--- new
+            except ArithmeticError as error:
+                # One bad message
+--- end
+
+=== mcp: the name is required, except for duplicates
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_the_tools_are_listed_with_what_they_need
+--- old
+        if not optional:
+            schema["required"] = ["name"]
+--- new
+        if True:
+            schema["required"] = ["name"]
+--- end
+
+=== mcp: the tools say they only read
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_the_tools_are_listed_with_what_they_need
+--- old
+                "annotations": {"readOnlyHint": True, "openWorldHint": False},
+--- new
+                "annotations": {"readOnlyHint": False, "openWorldHint": False},
+--- end
+
+=== mcp: a name under another argument is taken
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_a_name_passed_under_another_argument_is_taken
+--- old
+            name = texts[0] if len(texts) == 1 else None
+--- new
+            name = None
+--- end
+
+=== mcp: a tool without a name says what it needs
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_a_tool_without_a_name_says_what_it_needs
+--- old
+        if not isinstance(name, str) or (not name.strip() and question != "duplicates"):
+--- new
+        if not isinstance(name, str):
+--- end
+
+=== mcp: an unknown tool is refused
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_an_unknown_tool_is_refused
+--- old
+        tool = _BY_NAME.get(params.get("name"))
+--- new
+        tool = _BY_NAME.get(params.get("name"), TOOLS[0])
+--- end
+
+=== mcp: arguments that are not an object are refused
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_arguments_that_are_not_an_object_are_refused
+--- old
+        if not isinstance(arguments, dict):
+            return _error(ident, -32602, "arguments must be an object")
+--- new
+        if not isinstance(arguments, dict):
+            arguments = {}
+--- end
+
+=== mcp: each answer is about the files as they are
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_each_answer_is_about_the_files_as_they_are
+--- old
+        if self._known is None or done.changed:
+--- new
+        if self._known is None:
+--- end
+
+=== mcp: the atlas is kept while the files have not moved
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_the_atlas_is_worked_out_again_only_when_the_files_moved
+--- old
+        if self._known is None or done.changed:
+--- new
+        if True:
+--- end
+
+=== mcp: the tools answer when the index cannot be written
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_the_tools_answer_when_the_index_cannot_be_written
+--- old
+            done = atlas.refresh(self.root, self.settings, write=False)
+        if self._known
+--- new
+            raise
+        if self._known
+--- end
+
+=== mcp: messages are read and written as UTF-8
+file: src/atlasx/mcp.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_mcp.py
+expect: FAILED tests/test_mcp.py::test_the_server_speaks_over_standard_input_and_output
+--- old
+            writer.write(json.dumps(reply, ensure_ascii=False).encode("utf-8") + b"\n")
+--- new
+            writer.write(json.dumps(reply, ensure_ascii=False).encode("latin-1", "replace") + b"\n")
+--- end
+
+=== atlas: __all__ is kept as what a star import takes
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_the_names_in_all_are_kept_as_what_a_star_import_takes
+--- old
+    listed = exports(tree)
+    if listed is not None:
+        entry["all"] = listed
+--- new
+    listed = exports(tree)
+    if False:
+        entry["all"] = listed
+--- end
+
+=== atlas: __all__ that is not a plain list is not guessed
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_the_names_in_all_are_kept_as_what_a_star_import_takes
+--- old
+            listed = _listed(node.value)
+            if listed is None:
+                return None
+--- new
+            listed = _listed(node.value) or []
+--- end
+
+=== atlas: what is added to __all__ is kept
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_the_names_in_all_are_kept_as_what_a_star_import_takes
+--- old
+            listed += more
+--- new
+            listed += []
+--- end
+
+=== atlas: an import keeps what the code calls it
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_imports_inside_functions_are_read
+--- old
+                [alias.name, 0, [], node.lineno, alias.asname or alias.name]
+--- new
+                [alias.name, 0, [], node.lineno, alias.name]
+--- end
+
+=== atlas: dotted names are kept among the names used
+file: src/atlasx/atlas.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_the_names_used_include_attributes_and_names_given_as_text
+--- old
+            if dotted is not None:
+                found.add(dotted)
+--- new
+            if False:
+                found.add(dotted)
+--- end
+
+=== questions: a module import counts only for a name reached through it
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_dependents_of_a_name_import_it_or_import_its_module_and_use_it
+--- old
+                elif edge.reached_as and f"{edge.reached_as}.{owner}" in uses:
+--- new
+                elif edge.reached_as and owner in uses:
+--- end
+
+=== questions: a module imported under another name is followed
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_dependents_of_a_name_import_it_or_import_its_module_and_use_it
+--- old
+                reached = self._targets(importer, module, level, names, bound)
+--- new
+                reached = self._targets(importer, module, level, names, module)
+--- end
+
+=== questions: a star import takes only what __all__ lists
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_a_star_import_takes_only_what_all_lists
+--- old
+            return owner in listed if listed is not None else not owner.startswith("_")
+--- new
+            return True
+--- end
+
+=== questions: overloads in one file are one row
+file: src/atlasx/questions.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_questions.py
+expect: FAILED tests/test_questions.py::test_overloads_in_one_file_are_one_row
+--- old
+            first.setdefault(definition.file, definition)
+--- new
+            first[f"{definition.file}:{definition.line}"] = definition
+--- end
+
+=== atlas: index says when it wrote nothing
+file: src/atlasx/cli.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_atlas.py
+expect: FAILED tests/test_atlas.py::test_index_says_what_it_read
+--- old
+    said = f"Wrote {settings.index}" if done.written else f"{settings.index} was up to date"
+--- new
+    said = f"Wrote {settings.index}"
 --- end

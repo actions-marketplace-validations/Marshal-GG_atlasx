@@ -9,6 +9,7 @@ import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -33,6 +34,7 @@ _FENCE_CLOSE = re.compile(r"^ {0,3}(`{3,}|~{3,})\s*$")
 _LINK = re.compile(r"!?\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+[\"'(][^)\n]*)?\)")
 # A footnote, such as "[^1]: Some text", is not a link definition.
 _REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]\n]+\]:\s*(<[^>\n]+>|\S+)")
+_HEADING = re.compile(r"^ {0,3}#")
 _CODE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _PATH = re.compile(r"^(?:\./)?[\w.@+-]+(?:/[\w.@+-]+)+/?$")
@@ -125,6 +127,23 @@ def markdown_files(root: Path, excludes: tuple[str, ...], tree: Tree | None = No
     return sorted(path for path in found if not _excluded(path, excludes))
 
 
+class _HtmlLinks(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.targets: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for attr, value in attrs:
+            if not value:
+                continue
+            if attr in {"src", "href"}:
+                self.targets.append(value)
+            elif attr == "srcset":
+                tokens = value.split()
+                if tokens:
+                    self.targets.append(tokens[0].rstrip(","))
+
+
 def check_file(
     root: Path, doc: str, tops: set[str], links_only: bool = False, tree: Tree | None = None
 ) -> list[Finding]:
@@ -143,6 +162,8 @@ def check_file(
     findings: list[Finding] = []
     seen: set[tuple[int, str]] = set()
     fence = ""
+    # Link text that opened on an earlier line of this paragraph and has not closed yet.
+    opened = ""
 
     def add(number: int, target: str, kind: str) -> None:
         if (number, target) not in seen:
@@ -159,20 +180,39 @@ def check_file(
         opening = _FENCE_OPEN.match(line) if fence_like else None
         if opening:
             fence = opening.group(1)
+            opened = ""
+            continue
+        if not line.strip() or _HEADING.match(line):
+            opened = ""
             continue
         if IGNORE_MARKER in line:
+            opened = ""
             continue
+        earlier = opened
+        opened = _open_link_text(earlier, line)
         # Most lines hold no code, link or reference definition: skip them before any pattern.
-        if "`" not in line and "](" not in line and "]:" not in line:
+        if "`" not in line and "](" not in line and "]:" not in line and "<" not in line:
             continue
         targets = []
-        if "](" in line or "]:" in line:
+        if "](" in line or "]:" in line or "<" in line:
             # Link syntax written as code, such as `[x](docs/x.md)`, is an example, not a link.
             prose = _CODE.sub(lambda match: " " * len(match.group(0)), line)
             targets = [match.group(1) for match in _LINK.finditer(prose)]
             reference = _REFERENCE.match(prose)
             if reference:
                 targets.append(reference.group(1))
+            if earlier:
+                # A link whose text began on an earlier line ends on this one.
+                joined = earlier + " " + prose
+                targets += [
+                    match.group(1)
+                    for match in _LINK.finditer(joined)
+                    if match.start() < len(earlier)
+                ]
+        if "<" in line:
+            parser = _HtmlLinks()
+            parser.feed(prose)
+            targets.extend(parser.targets)
         for raw in targets:
             link = _link_path(raw)
             if link is None:
@@ -223,6 +263,20 @@ def _link_path(raw: str) -> str | None:
     if not target or any(char in target for char in "*{}$<>|"):
         return None
     return target
+
+
+def _open_link_text(earlier: str, line: str) -> str:
+    """The text from the last ``[`` of the paragraph so far that no ``]`` has closed yet.
+
+    [earlier] is what an earlier line left open, and [line] the current line.
+    Code spans are blanked first, so a ``[`` inside one opens nothing.
+    """
+    prose = _CODE.sub(lambda match: " " * len(match.group(0)), line)
+    text = earlier + " " + prose if earlier else prose
+    start = text.rfind("[")
+    if start < 0 or "]" in text[start:]:
+        return ""
+    return text[start:]
 
 
 def _code_path(span: str, tops: set[str]) -> str | None:
