@@ -1,5 +1,7 @@
 # Settings and output
 
+<!-- atlasx: describes src/atlasx/cli.py src/atlasx/colour.py -->
+
 ## Options
 
 | Option | What it does |
@@ -7,28 +9,36 @@
 | `--root PATH` | The repository to check. Default: the current folder. |
 | `--exclude GLOB` | Skip the Markdown files that match, at the top of the repository or in any folder. Give it more than once for more. |
 | `--links-only` | Check links only, not paths written as code. |
-| `--since REV` | Also report the functions, classes and settings that the Python code defined at `REV` and no longer defines, where a doc still names them in code: see [names](../00_overview/01_how_it_works.md#names-with---since). Needs a git repository. |
-| `--names-exclude GLOB` | With `--since`, check no names in the Markdown files that match; their paths are still checked. Give it more than once for more. |
+| `--since REV` | Also report the functions, classes and settings that the code defined at `REV` and no longer defines, where a doc still names them in code (see [names](../00_overview/01_how_it_works.md#names-with---since)), and code that changed since `REV` without the page that describes it (see [pages](05_pages_and_code.md)). Needs a git repository. |
+| `--staged` | The same for the commit being made: [what is staged](../00_overview/01_how_it_works.md#the-commit-being-made-with---staged), compared with the last commit. Not with `--since`. |
+| `--message FILE` | With `--staged`, the file that holds the commit's message, which can say [why no page needs a change](05_pages_and_code.md#when-a-page-needs-no-change). |
+| `--pages` | Also report code that no page describes. |
+| `--new-only` | With `--since` or `--staged`, leave out [what was wrong before the change](05_pages_and_code.md#in-a-repository-with-old-faults). |
+| `--names-exclude GLOB` | With `--since` or `--staged`, check no names in the Markdown files that match; their paths are still checked. Give it more than once for more. |
 | `--json` | Print the findings as JSON. |
 | `--format FORMAT` | `text`, the default, or `github`: see [the formats](#the-formats). Not with `--json`. |
 
 `atlasx --version` prints the version, and `atlasx check --help` the options.
 
-## Settings in pyproject.toml
+## Settings in a file
 
-To use the same settings in local runs and in CI, add a `[tool.atlasx]` table to the
-`pyproject.toml` at the top of the repository being checked:
+To use the same settings in local runs and in CI, put them in a file named `atlasx.toml` at the top
+of the repository being checked:
 
 ```toml
-[tool.atlasx]
 exclude = ["drafts/*", "notes/*"]
 links-only = true
 names-exclude = ["docs/decisions/*"]
+pages = true
 ```
 
-All three are optional. Each `--exclude` adds a glob to these and to the built-in ones, and either
-`--links-only` or `links-only = true` checks links only. A repository with no `pyproject.toml`, or
-no `[tool.atlasx]` table in it, uses the built-in settings alone.
+A repository with a `pyproject.toml` can keep them there instead, in a `[tool.atlasx]` table. With
+settings in both, atlasx stops and says so. The file is UTF-8 text; one written by PowerShell's `>`,
+which puts a mark at its start or writes UTF-16, is read as well.
+
+All of them are optional. Each `--exclude` adds a glob to these and to the built-in ones, and either
+`--links-only` or `links-only = true` checks links only. A repository with neither file uses the
+built-in settings alone.
 
 `--since` has no setting, as the revision changes from run to run. It reads the docs the excludes
 leave, and checks names even with `links-only`, which is about paths. `names-exclude` leaves a doc
@@ -36,11 +46,49 @@ out of the names check only: its paths are still checked. Each `--names-exclude`
 Changelogs, release notes, and migration and upgrade guides are always left out of the names check,
 as [How it works](../00_overview/01_how_it_works.md#records-of-the-past) says.
 
+`records` names docs that are records of the past, such as minutes or reports: only their links are
+checked, as they name files and code that have gone since, on purpose.
+
 A glob matches from the top of the repository, and also from any folder: `drafts/*` skips the files
 in a `drafts` folder wherever it is. Letter case counts.
 
-`records`, `tests`, `python-roots` and `index` are the atlas's settings: see
-[the atlas](03_the_atlas.md#settings).
+`path-roots` and `other-repositories` say where else a path may be: see
+[below](#paths-that-are-somewhere-else).
+
+`new-only = true` is `--new-only` for each `--since` and `--staged`; a plain `atlasx check` still
+lists everything.
+
+`pages`, `pages-exclude`, `code` and `tests` say which code needs a page: see
+[pages and code](05_pages_and_code.md#settings). `records`, `tests`, `python-roots` and `index` are the
+atlas's: see [the atlas](03_the_atlas.md#settings). `tests` counts for `--since` too, which reports what
+only a test defined in the docs beside that test alone.
+
+### Paths that are somewhere else
+
+A path written as code is looked for from the top of the repository and from the doc's own folder.
+Two settings name other places. Both are for paths written as code: a link has to work where people
+click it.
+
+`path-roots` names folders of the repository that a path may start from. It is for docs that give
+the commands of an app as they are run in its folder, such as `node scripts/stage.js` for
+`desktop/scripts/stage.js`:
+
+```toml
+path-roots = ["desktop"]
+```
+
+`other-repositories` names the repositories your docs speak of, each with its folder from the top of
+this one:
+
+```toml
+[other-repositories]
+Till = "../till"
+```
+
+A path is then looked for in that folder too when its paragraph, list item or table row names the
+repository, in capitals or not, as in "Till has the same in `apps/desk/main.py`". One that is in
+neither is reported, with the name. Where that folder is not there, as on a CI machine that has only
+this repository, its paths are not looked for, and a line says how many there were.
 
 ## The formats
 
@@ -58,6 +106,49 @@ names both:
 README.md:5: src/refunds.py does not exist
 docs/guide.md:12: refund is no longer defined (it was in shop/app.py)
 1 reference to a missing file and 1 reference to a removed name in 2 of 3 Markdown files
+```
+
+With `--staged`, a file that is on your disk and was not added is named so:
+
+```text
+docs/guide.md:9: src/shop/export.py is not in this commit: it was not added
+```
+
+With `--new-only`, a line counts what was there before and is not listed:
+
+```text
+No references to missing files or removed names in 2 Markdown files
+3 more were there before this change: atlasx check lists them
+```
+
+Only the docs that the change can have broken are read, and when there is none, the line is
+`No Markdown file changed`.
+
+After more than 20 findings in more than one file, the files that hold the most come last, with a
+way to leave them out. A first run often finds most of its reports in a file or two, such as one
+that a build writes:
+
+```text
+64 references to missing files in 8 of 210 Markdown files
+
+The files with the most:
+  48  docs/built/options.md
+   6  docs/guide.md
+   4  CONTRIBUTING.md
+   2  docs/install.md
+   1  docs/faq.md
+   3  in 3 other files
+To leave a file out of the check: --exclude FILE, or exclude in the settings
+```
+
+What is found about [pages](05_pages_and_code.md) has lines of its own, and a count of its own:
+
+```text
+docs/refunds.md:3: src/shop/refunds.py changed, and this page did not
+src/shop/tax.py:1: no page describes this file
+No references to missing files or removed names in 3 Markdown files
+1 file changed and its page did not
+1 of 4 code files has no page
 ```
 
 In a terminal, the missing paths are drawn in colour; anywhere else the output is plain. Set
@@ -82,6 +173,17 @@ name that went is an object of its own, with `kind` `name`, the name as the doc 
 ]
 ```
 
+Code without its page is an object for each file, with `kind` `unchanged` when the page `doc` did not
+change with it, and `also`, the other pages that describe it; or with `kind` `undescribed` when no
+page describes it, and the file itself as `doc`. A path that a page says it describes, and that is
+not there, has `kind` `describes`.
+
+```json
+[
+  {"doc": "docs/refunds.md", "line": 3, "target": "src/shop/refunds.py", "kind": "unchanged", "also": []}
+]
+```
+
 **GitHub**, with `--format github`: one `::error` line for each finding, which GitHub Actions shows
 on the pull request's line, then the line that counts them.
 
@@ -97,6 +199,6 @@ With `--since`, a name that went is an annotation too:
 
 | Status | When |
 |---|---|
-| 0 | No reference to a missing file |
-| 1 | At least one, or, with `--since`, at least one name that went |
-| 2 | Nothing was checked: an option is wrong, or `--json` was given with `--format github`; `--root` is not a folder; the settings in `pyproject.toml` are not valid, because it is not TOML, `[tool.atlasx]` holds an unknown setting, or a value is of the wrong type; or `--since` was given outside a git repository, with a revision git does not know, or with one that shares no history with `HEAD` in this clone |
+| 0 | Nothing was found |
+| 1 | At least one reference to a missing file; with `--since` or `--staged`, a name that went, or code that changed without its page; with `--pages`, code that no page describes |
+| 2 | Nothing was checked: an option is wrong, or `--json` was given with `--format github`; `--root` is not a folder; the settings are not valid, because the file is not TOML, it holds an unknown setting, a value is of the wrong type, or both files have settings; or `--since` or `--staged` was given outside a git repository, with a revision git does not know, or with one that shares no history with `HEAD` in this clone |

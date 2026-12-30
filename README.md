@@ -40,10 +40,13 @@ Python 3.11 or newer, and nothing else to install. `uv tool install atlasx` and
   alike.
 - **Quiet about examples.** Web links, code blocks, build output, changelogs and archives are left
   alone, and one marker keeps an example line out.
-- **Made for CI.** It exits with status 1 when it finds a reference to a missing file.
+- **Keeps a page with its code.** A page says which code it describes, and atlasx reports code that
+  changed without it.
+- **Made for CI.** It exits with status 1 when it finds something.
 - **Made for docs written with AI.** An agent writes paths into docs from memory. atlasx checks
   that each one exists.
-- **Nothing to set up.** No config file and no dependencies: run it at the top of a repository.
+- **Nothing to set up.** No config file needed and no dependencies: run it at the top of a
+  repository.
 
 ## Try it in a minute
 
@@ -88,17 +91,49 @@ In a git repository, letter case counts, as it does on Linux and on GitHub: a li
 To leave a line out of the check, such as one with an example path, add
 `<!-- atlasx: ignore -->` to that line.
 
+## Keep a page with its code
+
+A page can say which code it describes, in a comment that does not show on it:
+
+```md
+<!-- atlasx: describes src/refunds.py src/ledger/ -->
+```
+
+Then atlasx reports code that changed without its page:
+
+```sh
+atlasx check --since main   # on this branch
+atlasx check --staged       # in the commit you are making
+atlasx hook                 # do that on each commit
+atlasx pages                # which code has a page, and which has none
+atlasx pages --suggest      # which page could describe the code that has none
+atlasx stale                # the pages whose code changed after they did
+```
+
+```text
+docs/refunds.md:3: src/refunds.py changed, and this page did not
+```
+
+When there is nothing to say, the commit says why in its message:
+`Docs: none, only the formatting changed`.
+
+[Set it up in a repository](https://github.com/Marshal-GG/atlasx/blob/main/docs/01_guide/06_setting_it_up.md)
+goes through it step by step, in a new repository or an old one, with husky, lefthook, pre-commit or a
+hook of your own. `atlasx hook --check ~/code/*` says which of your repositories check their commits.
+
 ## In CI
 
 ```yaml
-- uses: Marshal-GG/atlasx@v2026.12.9
+- uses: Marshal-GG/atlasx@v2026.12.10
 ```
 
 Each reference to a missing file shows as an annotation on its line of the pull request. The
-inputs are `root`, `exclude` (globs separated by spaces), `links-only`, `version` and `names`
-(`true` to report the names a change removed while a doc still names them), and the settings in
-the repository's `pyproject.toml` apply too. In any other CI, run `pipx install atlasx`, then
-`atlasx check`; `--format github` prints the same annotations for GitHub Actions.
+inputs are `root`, `exclude` (globs separated by spaces), `links-only`, `version`, `names`
+(`true` to report the names a change removed while a doc still names them), `pages` (`true` to report
+code that changed without its page, or has none) and `new-only` (`true` to leave out what was wrong
+before the change), and the repository's settings apply too. In
+any other CI, run `pipx install atlasx`, then `atlasx check`; `--format github` prints the same
+annotations for GitHub Actions.
 
 ## As a pre-commit hook
 
@@ -107,24 +142,28 @@ With [pre-commit](https://pre-commit.com), add atlasx to `.pre-commit-config.yam
 ```yaml
 repos:
   - repo: https://github.com/Marshal-GG/atlasx
-    rev: v2026.12.9
+    rev: v2026.12.10
     hooks:
       - id: atlasx
 ```
 
 The hook checks the whole repository on every commit, also when no Markdown file changed, since
-renaming a code file can break the docs that name it.
+renaming a code file can break the docs that name it. A second hook, `id: atlasx-commit`, reads the
+commit's message too, refuses code that changed without its page, and reports only what the commit
+brings; install it with `pre-commit install --hook-type commit-msg`.
 
 ## With an AI model
 
 Give your coding agent [the atlasx skill](https://github.com/Marshal-GG/atlasx/tree/main/skills/atlasx).
 It follows the Agent Skills format, so you can copy its folder into your tool's folder of skills.
 The agent then runs atlasx after it renames files or writes docs, finds where each missing file
-went, and fixes the doc.
+went, and fixes the doc. It also asks which page describes the code it changes, and changes that
+page with it.
 
 ## The atlas
 
-atlasx also keeps a map of your Python code and docs, to ask before you change something:
+atlasx also keeps a map of your code and docs, to ask before you change something. It reads Python,
+JavaScript, TypeScript, Dart, Rust, Kotlin, Go, Swift, Java, C and C++:
 
 ```sh
 atlasx find Ledger.balance        # where is it defined?
@@ -144,25 +183,28 @@ atlasx duplicates                 # what is defined twice?
 | `--root PATH` | The repository to check. Default: the current folder. |
 | `--exclude GLOB` | Skip matching Markdown files, at the top of the repository or in any folder. You can give it more than once. |
 | `--links-only` | Check links only, not paths written as code. |
-| `--since REV` | Also report the functions, classes and settings that the Python code defined at `REV` and no longer defines, where a doc still names them in code, such as `` `refund()` ``. |
-| `--names-exclude GLOB` | With `--since`, check no names in matching Markdown files; their paths are still checked. Changelogs, release notes, and migration and upgrade guides are always left out of the names check. |
+| `--since REV` | Also report the functions, classes and settings that the code defined at `REV` and no longer defines, where a doc still names them in code, such as `` `refund()` ``, and code that changed since `REV` without the page that describes it. |
+| `--staged` | The same as `--since`, for what is staged. `--message FILE` gives it the commit's message. |
+| `--new-only` | With `--since` or `--staged`, leave out what was wrong before the change. |
+| `--pages` | Also report code that no page describes. |
+| `--names-exclude GLOB` | With `--since` or `--staged`, check no names in matching Markdown files; their paths are still checked. Changelogs, release notes, and migration and upgrade guides are always left out of the names check. |
 | `--json` | Print the findings as JSON instead. |
 | `--format FORMAT` | `text` (the default), or `github` for one `::error` annotation per finding, which GitHub Actions shows on the pull request. Cannot be combined with `--json`. |
 
 For example: `atlasx check --root ../website --exclude "drafts/*"`.
 
-To share settings between local runs and CI, add a `[tool.atlasx]` table to `pyproject.toml`
-at the root of the repository being checked (the folder selected by `--root`).
+To share settings between local runs and CI, put them in `atlasx.toml` at the root of the repository
+being checked (the folder selected by `--root`), or in a `[tool.atlasx]` table of its
+`pyproject.toml`.
 
 ```toml
-[tool.atlasx]
 exclude = ["drafts/*", "notes/*"]
 links-only = true
 ```
 
-Both settings are optional. Each `--exclude` adds a glob to the configured and built-in
+All settings are optional. Each `--exclude` adds a glob to the configured and built-in
 exclusions. Either `--links-only` or `links-only = true` turns on link-only checks.
-Invalid TOML, unknown settings in `[tool.atlasx]` and values of the wrong type cause
+Invalid TOML, unknown settings and values of the wrong type cause
 `atlasx check` to print an error and exit with status 2.
 
 With `--json`, each finding is an object:

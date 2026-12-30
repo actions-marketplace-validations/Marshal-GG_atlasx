@@ -10,15 +10,15 @@ from __future__ import annotations
 
 import difflib
 import posixpath
-import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from atlasx.atlas import Settings
+from atlasx.atlas import OR_A_MEMBER, Settings
 from atlasx.check import DEFAULT_EXCLUDES, _excluded
-from atlasx.names import _module_names, about_the_past
-
-_STANDARD_LIBRARY = frozenset(sys.stdlib_module_names)
+from atlasx.languages import READERS, language_of, spoken
+from atlasx.names import about_the_past, named_by, parts_of, without_pointer
+from atlasx.reader import HOLDS_NAMES, Edge, Reader
+from atlasx.scanner import tails
 
 
 @dataclass(frozen=True)
@@ -31,23 +31,6 @@ class Definition:
     @property
     def parts(self) -> tuple[str, ...]:
         return tuple(self.qualname.split("."))
-
-
-@dataclass(frozen=True)
-class Edge:
-    """An import in [importer], at [line], that reaches the Python file [target]."""
-
-    importer: str
-    target: str
-    line: int
-    names: tuple[str, ...]
-    """The names imported from [target], such as ``Tree`` in ``from pkg.core import Tree``;
-    empty when the module itself is imported."""
-    written: str
-    """The import as written, such as ``pkg.core`` or ``..core``."""
-    reached_as: str | None
-    """What the importing code calls the module, when it imports the module itself:
-    ``core`` for ``from pkg import core``, ``pkg.core`` for ``import pkg.core``."""
 
 
 @dataclass
@@ -83,6 +66,15 @@ class Answer:
         return "\n".join(lines)
 
 
+_FILES = (*(ending for reader in READERS for ending in reader.ENDINGS), ".md", ".markdown")
+"""What a file's name ends with, when it is one the atlas can hold."""
+
+
+def _used(member: str, uses: set[str]) -> bool:
+    """Whether [member], of a class, is among the names used: by itself, or after a dot."""
+    return member in uses or f".{member}" in uses
+
+
 def _row(file: str, line: int | None, what: str) -> dict:
     return {"file": file, "line": line, "what": what}
 
@@ -92,147 +84,34 @@ class Atlas:
 
     def __init__(self, index: dict, settings: Settings | None = None) -> None:
         self.settings = settings or Settings()
-        self.python: dict[str, dict] = index["python"]
         self.docs: dict[str, dict] = index["docs"]
-        self.files = set(self.python)
-        self.packages = {
-            posixpath.dirname(name)
-            for name in self.files
-            if posixpath.basename(name) == "__init__.py"
-        }
-        self.roots = {name: self._root(name) for name in self.files}
-        self.modules = {name: self._module(name) for name in self.files}
-        self._all_roots = sorted(set(self.roots.values()))
-        self._elsewhere: dict[str, str | None] = {}
+        self.code: dict[str, dict] = {}
+        """The entry of each file of code, whatever its language."""
+        self.readers: dict[str, Reader] = {}
+        self.modules: dict[str, str] = {}
+        self.edges: list[Edge] = []
+        for reader in READERS:
+            entries = index[reader.SECTION]
+            modules, edges = reader.link(entries, self.settings)
+            self.modules.update(modules)
+            self.edges += edges
+            for name in modules:
+                self.code[name] = entries[name]
+                self.readers[name] = reader
+        self.files = set(self.code)
         self.definitions = [
             Definition(name, qualname, kind, line)
-            for name, entry in sorted(self.python.items())
+            for name, entry in sorted(self.code.items())
             for qualname, kind, line in entry.get("defines", ())
         ]
-        self.edges = self._edges()
         self.into: dict[str, list[Edge]] = defaultdict(list)
         for edge in self.edges:
             self.into[edge.target].append(edge)
 
-    # Which module each file is
-
-    def _root(self, name: str) -> str:
-        """The folder [name]'s imports start from: one of ``python-roots`` that holds it, or the
-        first folder above it that is not a package."""
-        held = [root for root in self.settings.python_roots if name.startswith(root + "/")]
-        if held:
-            return max(held, key=len)
-        folder = posixpath.dirname(name)
-        while folder and folder in self.packages:
-            folder = posixpath.dirname(folder)
-        return folder
-
-    def _module(self, name: str) -> str:
-        root = self.roots[name]
-        relative = name[len(root) + 1 :] if root else name
-        parts = relative.removesuffix(".py").split("/")
-        if parts[-1] == "__init__":
-            parts = parts[:-1]
-        return ".".join(parts)
-
-    def _file(self, dotted: str, folder: str) -> str | None:
-        """The file of the module [dotted], imported from [folder], if the repository has it."""
-        base = posixpath.join(folder, *dotted.split(".")) if dotted else folder
-        for candidate in (base + ".py", posixpath.join(base, "__init__.py")):
-            candidate = posixpath.normpath(candidate)
-            if candidate in self.files:
-                return candidate
-        return None
-
-    def _absolute(self, importer: str, dotted: str) -> str | None:
-        """The file an absolute import of [dotted] in [importer] reaches, or None.
-
-        The importer's own import folder is tried first.  Then every other import folder,
-        but only when exactly one of them has the module: an import two files could satisfy
-        is left out, as a wrong edge is worse than a missing one.  A module of the standard
-        library is looked for only in the importer's own folder, which is where Python
-        would find a file that shadows it.
-        """
-        own = self._file(dotted, self.roots[importer])
-        if own is not None or dotted.split(".")[0] in _STANDARD_LIBRARY:
-            return own
-        if dotted not in self._elsewhere:
-            found = {self._file(dotted, root) for root in self._all_roots} - {None}
-            self._elsewhere[dotted] = found.pop() if len(found) == 1 else None
-        return self._elsewhere[dotted]
-
-    def _edges(self) -> list[Edge]:
-        edges: list[Edge] = []
-        for importer, entry in sorted(self.python.items()):
-            for module, level, names, line, bound in entry.get("imports", ()):
-                written = "." * level + module
-                reached = self._targets(importer, module, level, names, bound)
-                for target, imported, reached_as in reached:
-                    if target != importer:
-                        edges.append(
-                            Edge(importer, target, line, tuple(imported), written, reached_as)
-                        )
-        return edges
-
-    def _targets(
-        self, importer: str, module: str, level: int, names: list[list[str]], bound: str | None
-    ) -> list[tuple[str, list[str], str | None]]:
-        """The files one import reaches, each with the names imported from it and what the
-        code calls the module, when it is the module that is imported.
-
-        ``from pkg import core`` reaches ``pkg/__init__.py`` and, when ``core`` is a module,
-        ``pkg/core.py``: it imports both.
-        """
-        if level:
-            folder = posixpath.dirname(importer)
-            for _ in range(level - 1):
-                folder = posixpath.dirname(folder)
-            package = self._file(module, folder)
-            base = posixpath.join(folder, *module.split(".")) if module else folder
-
-            def find(dotted: str) -> str | None:
-                return self._file(dotted, base)
-
-        else:
-            if not names:
-                found = self._absolute(importer, module)
-                return [(found, [], bound)] if found else []
-            package = self._absolute(importer, module)
-            if package is not None and package.endswith("/__init__.py"):
-                base = posixpath.dirname(package)
-
-                def find(dotted: str) -> str | None:
-                    return self._file(dotted, base)
-
-            else:
-
-                def find(dotted: str) -> str | None:
-                    return self._absolute(importer, f"{module}.{dotted}")
-
-        reached: list[tuple[str, list[str], str | None]] = []
-        plain: list[str] = []
-        for name, called in names:
-            submodule = find(name) if name != "*" else None
-            if submodule is not None:
-                reached.append((submodule, [], called))
-            else:
-                plain.append(name)
-        if package is not None:
-            reached.insert(0, (package, plain, None))
-        return reached
-
     # What a file is
 
     def is_test(self, name: str) -> bool:
-        parts = name.split("/")
-        leaf = parts[-1]
-        return (
-            any(part in ("test", "tests") for part in parts[:-1])
-            or leaf.startswith("test_")
-            or leaf.endswith("_test.py")
-            or leaf == "conftest.py"
-            or _excluded(name, self.settings.tests)
-        )
+        return self.readers[name].is_test(name) or _excluded(name, self.settings.tests)
 
     def is_record(self, doc: str) -> bool:
         return (
@@ -242,15 +121,22 @@ class Atlas:
         )
 
     def test_count(self, name: str) -> int:
-        """How many tests the file [name] holds: functions, and methods, named ``test...``."""
-        return sum(
-            1
-            for qualname, kind, _ in self.python[name].get("defines", ())
-            if kind in ("function", "method") and qualname.rsplit(".", 1)[-1].startswith("test")
-        )
+        """How many tests the file [name] holds."""
+        return self.readers[name].test_count(self.code[name])
 
-    def unreadable(self) -> list[str]:
-        return sorted(name for name, entry in self.python.items() if "error" in entry)
+    def marked(self, mark: str) -> dict[str, list[str]]:
+        """The files whose entry holds [mark], ``error`` or ``left out``, by their language."""
+        found: dict[str, list[str]] = defaultdict(list)
+        for name, entry in self.code.items():
+            if mark in entry:
+                found[language_of(name)].append(name)
+        return found
+
+    def languages(self) -> str:
+        """The languages the repository has code in: ``Python``, or ``Python or JavaScript``."""
+        names = {language_of(name) for name in self.files}
+        there = [name for reader in READERS for name in reader.LANGUAGES if name in names]
+        return spoken(there, "or") or "Python"
 
     # What a question is about
 
@@ -263,37 +149,68 @@ class Atlas:
         definitions it ends: ``exists`` names ``Tree.exists``.  A dotted name longer than a
         definition must start with the definition's module: ``pkg.core.Tree``.
         """
-        text = text.strip().removeprefix("@")
+        text = without_pointer(text.strip().removeprefix("@"))
         if text.endswith(")") and "(" in text:
             text = text[: text.index("(")]
         everything = self.files | set(self.docs)
-        if "/" in text or text.endswith((".py", ".md", ".markdown")):
+        if "/" in text or text.endswith(_FILES):
             path = posixpath.normpath(text.removeprefix("./"))
             if path in everything:
                 return [path], []
             matching = [name for name in everything if name.endswith("/" + path)]
-            return sorted(matching), []
+            files = sorted(matching or self._called(path))
+            if files or "/" in text or not text.endswith(OR_A_MEMBER):
+                return files, []
 
-        files = sorted(
-            name
-            for name, module in self.modules.items()
-            if module and (module == text or module.endswith("." + text))
-        )
-        parts = tuple(text.split("."))
+        files = self._called(text)
+        written = {reader.SECTION: parts_of(text, reader) for reader in READERS}
         found = []
         for definition in self.definitions:
             qualname = definition.parts
+            parts = written[self.readers[definition.file].SECTION]
+            if not parts:
+                continue
             if len(parts) <= len(qualname):
-                if qualname[-len(parts) :] == parts:
+                if named_by(parts, qualname[-len(parts) :]):
                     found.append(definition)
-            elif parts[-len(qualname) :] == qualname and self._in_module(
-                parts[: -len(qualname)], definition.file
+            elif named_by(parts[-len(qualname) :], qualname) and self._in_module(
+                parts[: -len(qualname)], definition.file, definition
             ):
                 found.append(definition)
+        if found:
+            # Where a module is called by its path, a file is often called what it defines, as
+            # Button.tsx is for Button: a bare name is then the definition's.
+            files = [name for name in files if self.readers[name].SEPARATOR == "."]
         return files, found
 
-    def _in_module(self, prefix: tuple[str, ...], file: str) -> bool:
-        return not prefix or ".".join(prefix) in _module_names(file)
+    def _called(self, text: str) -> list[str]:
+        """The files whose module is called [text], or has a name that ends with it."""
+        return sorted(
+            name
+            for name, module in self.modules.items()
+            if module and (module == text or module.endswith(self.readers[name].SEPARATOR + text))
+        )
+
+    def shown(self, definition: Definition) -> str:
+        """The name of [definition] as its language writes it: ``Ledger::post`` in Rust."""
+        return definition.qualname.replace(".", self.readers[definition.file].SIGNS[0])
+
+    def _in_module(self, prefix: tuple[str, ...], file: str, definition: Definition) -> bool:
+        """Whether [prefix] can come before the name of [definition], in [file]: its module, or
+        what it extends, as ``List`` does before ``sum`` of ``fun List<Int>.sum()``."""
+        reader = self.readers[file]
+        written = ".".join(prefix)
+        if written in self.code[file].get("receivers", {}).get(definition.qualname, ()):
+            return True
+        if not prefix or written in reader.prefixes(file):
+            return True
+        # The names of a namespace may be in one file and in none of its folders.
+        space = self.code[file].get("spaces", {}).get(definition.parts[0], "")
+        if written in tails(space.split("::")):
+            return True
+        # The name of a crate or a package is in no path.
+        module = self.modules[file].split(reader.SEPARATOR) if reader.FOLLOWED else ()
+        return written in tails(module)
 
     def close_names(self, text: str) -> list[str]:
         """Names in the atlas spelt like [text], for when it names nothing."""
@@ -307,8 +224,9 @@ class Atlas:
     def importers(self, file: str) -> list[Edge]:
         return sorted(self.into.get(file, ()), key=lambda edge: (edge.importer, edge.line))
 
-    def users(self, definition: Definition) -> list[tuple[str, int | None, str]]:
-        """``(file, line, how)`` for each file that depends on [definition].
+    def users(self, definition: Definition) -> list[tuple[str, int | None, str, bool]]:
+        """``(file, line, how, whether only its tests do)`` for each file that depends on
+        [definition].
 
         A file depends on it when it imports it from its module, or from a module that
         imports it in turn (a package's ``__init__.py`` often does), or imports one of those
@@ -317,48 +235,103 @@ class Atlas:
         """
         owner = definition.parts[0]
         last = definition.parts[-1]
-        providers = {definition.file: self.modules[definition.file]}
-        queue = [definition.file]
+        reader = self.readers[definition.file]
+        # Each file that can be asked for it, with the name it gives it: a file may pass
+        # "Button" on as "default", or the other way round.
+        providers = dict.fromkeys(
+            (definition.file, name) for name in reader.given(self.code[definition.file], owner)
+        )
+        queue = list(providers)
 
-        def takes(edge: Edge, provider: str) -> bool:
-            """Whether [edge] imports [owner] by name, or with ``*`` from a module giving it."""
-            if owner in edge.names:
-                return True
-            if "*" not in edge.names:
-                return False
-            listed = self.python[provider].get("all")
-            return owner in listed if listed is not None else not owner.startswith("_")
+        def in_star(edge: Edge, name: str) -> bool:
+            """Whether [edge] takes everything from a module, [name] with it."""
+            return "*" in edge.names and reader.in_star(self.code[edge.target], name)
 
         while queue:
-            provider = queue.pop()
+            provider, name = queue.pop()
             for edge in self.into.get(provider, ()):
-                if takes(edge, provider) and edge.importer not in providers:
-                    providers[edge.importer] = self.modules[edge.importer]
-                    queue.append(edge.importer)
+                onward = [given for taken, given in edge.passes if taken == name]
+                if not onward and in_star(edge, name):
+                    onward = [name]
+                for given in onward:
+                    if (edge.importer, given) not in providers:
+                        providers[edge.importer, given] = None
+                        queue.append((edge.importer, given))
 
-        found: dict[str, tuple[str, int | None, str]] = {}
-        for provider, module in providers.items():
+        found: dict[str, tuple[str, int | None, str, bool]] = {}
+        for provider, name in providers:
+            module = self.modules[provider]
             for edge in self.importers(provider):
-                if edge.importer == definition.file or edge.importer in found:
+                if edge.importer == definition.file:
                     continue
-                uses = set(self.python[edge.importer].get("uses", ()))
-                if owner in edge.names:
+                if edge.importer in found and (edge.by_tests or not found[edge.importer][3]):
+                    continue
+                uses = set(self.code[edge.importer].get("uses", ()))
+                if edge.by_tests:
+                    uses.update(self.code[edge.importer].get("tests use", ()))
+                if name in edge.names:
                     how = f"imports {owner} from {module or edge.written}"
-                elif takes(edge, provider):
+                    if not edge.line:
+                        how = f"uses {owner} {self.readers[definition.file].UNIMPORTED}"
+                elif in_star(edge, name):
                     how = f"imports * from {module or edge.written}, {owner} with it"
-                elif edge.reached_as and f"{edge.reached_as}.{owner}" in uses:
+                elif edge.reached_as and f"{edge.reached_as}.{name}" in uses:
                     how = f"imports {module or edge.written} and uses {owner}"
                 else:
                     continue
-                if len(definition.parts) > 1 and last not in uses:
+                if len(definition.parts) > 1 and not _used(last, uses):
                     continue
                 if provider != definition.file:
                     how += f" (which has it from {self.modules[definition.file]})"
-                found[edge.importer] = (edge.importer, edge.line, how)
-        own = set(self.python[definition.file].get("uses", ()))
-        if last in own:
-            found.setdefault(definition.file, (definition.file, None, "uses it in its own file"))
+                how += " in its tests" if edge.by_tests else ""
+                found[edge.importer] = (edge.importer, edge.line or None, how, edge.by_tests)
+        own = set(self.code[definition.file].get("uses", ()))
+        if last in own or (len(definition.parts) > 1 and _used(last, own)):
+            how = "uses it in its own file"
+            found.setdefault(definition.file, (definition.file, None, how, False))
+        elif self._used_by_its_tests(definition):
+            how = "uses it in its own tests"
+            found.setdefault(definition.file, (definition.file, None, how, True))
         return sorted(found.values(), key=lambda item: item[0])
+
+    def users_of_its_names(self, name: str) -> list[tuple[str, int | None, str, bool]]:
+        """What takes one of the names of the file [name] from any file, where the language's
+        imports are followed that far, and the file itself when its own tests use one."""
+        if not self.readers[name].FOLLOWED:
+            return []
+        found: dict[str, tuple[str, int | None, str, bool]] = {}
+        for definition in self.definitions:
+            if definition.file != name or len(definition.parts) > 1:
+                continue
+            for user in self.users(definition):
+                if user[0] != name or user[3]:
+                    found.setdefault(user[0], user)
+        return sorted(found.values())
+
+    def may_use(self, definition: Definition) -> list[str]:
+        """The files that use a member called as [definition] is, such as ``.post``, and do not name
+        its class: nothing tells what it is a member of, but nothing else here is called so.  A file
+        that names a class called so, and does not take it from here, means another's."""
+        *_, owner, member = ("", *definition.parts)
+        same = [other for other in self.definitions if other.parts[-1] == member]
+        if len(definition.parts) == 1 or any(other.parts != definition.parts for other in same):
+            return []
+        reader = self.readers[definition.file]
+        known = {definition.file, *(row[0] for row in self.users(definition))}
+        return [
+            name
+            for name, entry in sorted(self.code.items())
+            if name not in known
+            and self.readers[name] is reader
+            and owner not in entry.get("uses", ())
+            and any(used.endswith(f".{member}") for used in entry.get("uses", ()))
+        ]
+
+    def _used_by_its_tests(self, definition: Definition) -> bool:
+        """Whether the tests in the file of [definition], beside the code, use it."""
+        read = set(self.code[definition.file].get("tests use", ()))
+        last = definition.parts[-1]
+        return last in read or (len(definition.parts) > 1 and _used(last, read))
 
     # Which docs cite what
 
@@ -382,25 +355,26 @@ class Atlas:
                     found[doc].add(line)
             for name, line in entry.get("names", ()):
                 if name in modules or any(
-                    self._cites(tuple(name.split(".")), definition) for definition in definitions
+                    self._cites(name, definition) for definition in definitions
                 ):
                     found[doc].add(line)
         return {doc: sorted(lines) for doc, lines in sorted(found.items())}
 
-    def _cites(self, parts: tuple[str, ...], definition: Definition) -> bool:
-        """Whether a doc's dotted name [parts] names [definition].
+    def _cites(self, name: str, definition: Definition) -> bool:
+        """Whether [name], as a doc writes it, names [definition].
 
         The definition must be written whole, ``Tree.exists`` for a method; before it there
-        may be its module, and after it, when it is a class, what belongs to the class.
+        may be its module, and after it, when it is a class or the like, what belongs to it.
         """
+        parts = parts_of(name, self.readers[definition.file])
         qualname = definition.parts
         size = len(qualname)
         for start in range(len(parts) - size + 1):
-            if parts[start : start + size] != qualname:
+            if not named_by(parts[start : start + size], qualname):
                 continue
-            if start + size < len(parts) and definition.kind != "class":
+            if start + size < len(parts) and definition.kind not in HOLDS_NAMES:
                 continue
-            if self._in_module(parts[:start], definition.file):
+            if self._in_module(parts[:start], definition.file, definition):
                 return True
         return False
 
@@ -409,15 +383,20 @@ class Atlas:
 
 
 def _unreadable_note(atlas: Atlas) -> str | None:
-    unreadable = atlas.unreadable()
-    if not unreadable:
-        return None
-    shown = ", ".join(unreadable[:3]) + (
-        f" and {len(unreadable) - 3} more" if len(unreadable) > 3 else ""
-    )
-    return (
-        f"{len(unreadable)} Python file(s) could not be read, so nothing in them is seen: {shown}."
-    )
+    return _unseen(atlas.marked("error"), "could not be read")
+
+
+def _left_out_note(atlas: Atlas) -> str | None:
+    return _unseen(atlas.marked("left out"), "are minified or generated")
+
+
+def _unseen(files: dict[str, list[str]], why: str) -> str | None:
+    """One line for each language that says which [files] hold what no answer can."""
+    lines = []
+    for language, names in files.items():
+        shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+        lines.append(f"{len(names)} {language} file(s) {why}, so nothing in them is seen: {shown}.")
+    return "\n".join(lines) if lines else None
 
 
 def _join_notes(*notes: str | None) -> str | None:
@@ -431,8 +410,8 @@ def _unknown(atlas: Atlas, question: str, text: str) -> Answer:
     return Answer(
         question,
         text,
-        f"{text} is not a file, module or name in the Python code or the docs.{hint}",
-        note=_unreadable_note(atlas),
+        f"{text} is not a file, module or name in the {atlas.languages()} code or the docs.{hint}",
+        note=_join_notes(_unreadable_note(atlas), _left_out_note(atlas)),
         known=False,
     )
 
@@ -456,7 +435,7 @@ def find(atlas: Atlas, text: str) -> Answer:
         for name in files
     ]
     rows += [
-        _row(definition.file, definition.line, f"{definition.kind} {definition.qualname}")
+        _row(definition.file, definition.line, f"{definition.kind} {atlas.shown(definition)}")
         for definition in definitions
     ]
     places = len({definition.file for definition in definitions})
@@ -484,7 +463,7 @@ def dependents(atlas: Atlas, text: str, tests_only: bool = False) -> Answer:
     """What depends on a file, a module or a name?"""
     question = "tests" if tests_only else "dependents"
     files, definitions = atlas.subject(text)
-    files = [name for name in files if name in atlas.python]
+    files = [name for name in files if name in atlas.code]
     if not files and not definitions:
         return _unknown(atlas, question, text)
     # When the text names more than one thing, each row says which it is about.
@@ -495,18 +474,29 @@ def dependents(atlas: Atlas, text: str, tests_only: bool = False) -> Answer:
         about = f"{_label(atlas, name)}: " if several else ""
         seen: set[str] = set()
         for edge in atlas.importers(name):
-            if edge.importer in seen or (tests_only and not atlas.is_test(edge.importer)):
+            of_tests = edge.by_tests or atlas.is_test(edge.importer)
+            if edge.importer in seen or (tests_only and not of_tests):
                 continue
             seen.add(edge.importer)
             what = f"imports {atlas.modules[name] or edge.written}"
+            if not edge.line:
+                what = f"uses {spoken(edge.names[:3], 'and')} {atlas.readers[name].UNIMPORTED}"
             if tests_only:
                 what = f"{_plural(atlas.test_count(edge.importer), 'test')}; {what}"
-            rows.append(_row(edge.importer, edge.line, about + what))
+            rows.append(_row(edge.importer, edge.line or None, about + what))
+        for importer, line, how, by_tests in atlas.users_of_its_names(name):
+            if importer in seen or (tests_only and not (by_tests or atlas.is_test(importer))):
+                continue
+            seen.add(importer)
+            what = how
+            if tests_only:
+                what = f"{_plural(atlas.test_count(importer), 'test')}; {what}"
+            rows.append(_row(importer, line, about + what))
         users |= seen
     for definition in definitions:
-        about = f"{definition.kind} {definition.qualname}: " if several else ""
-        for importer, line, how in atlas.users(definition):
-            if tests_only and not atlas.is_test(importer):
+        about = f"{definition.kind} {atlas.shown(definition)}: " if several else ""
+        for importer, line, how, by_tests in atlas.users(definition):
+            if tests_only and not (by_tests or atlas.is_test(importer)):
                 continue
             what = how
             if tests_only:
@@ -521,13 +511,39 @@ def dependents(atlas: Atlas, text: str, tests_only: bool = False) -> Answer:
         )
     else:
         summary = f"{text}: {_says(len(users), 'file', 'depend')} on it"
-        limits = (
-            "Only direct dependents: ask again about each for what depends on them. An import "
-            "made at run time, by importlib or __import__, is not seen."
+        named = {*files, *(definition.file for definition in definitions)}
+        limits = "Only direct dependents: ask again about each for what depends on them. "
+        limits += " ".join(
+            reader.UNSEEN
+            for reader in READERS
+            if any(atlas.readers[name] is reader for name in named)
         )
+    if len(definitions) == 1 and not files:
+        limits += _others_note(atlas, definitions[0], tests_only)
     if several:
         summary += f" (it names {_plural(len(files) + len(definitions), 'thing')}: see find)"
     return Answer(question, text, summary, rows, _join_notes(limits, _unreadable_note(atlas)))
+
+
+_NAMED = 5
+"""How many of the files that may use a member are named."""
+
+
+def _others_note(atlas: Atlas, definition: Definition, tests_only: bool) -> str:
+    """Which files may use [definition], a member of a class that they do not name."""
+    found = [name for name in atlas.may_use(definition) if atlas.is_test(name) or not tests_only]
+    if not found:
+        return ""
+    member, of = definition.parts[-1], definition.parts[-2]
+    more = f"{len(found)} more {'test ' if tests_only else ''}file{'' if len(found) == 1 else 's'}"
+    listed = found[:_NAMED]
+    if len(found) > _NAMED:
+        listed.append(f"{len(found) - _NAMED} more")
+    verb = "uses" if len(found) == 1 else "use"
+    return (
+        f"\n{more} {verb} a .{member} without naming {of}, and may mean this one: "
+        f"{spoken(listed, 'and')}."
+    )
 
 
 def tests(atlas: Atlas, text: str) -> Answer:
@@ -560,16 +576,21 @@ def docs(atlas: Atlas, text: str) -> Answer:
 def duplicates(atlas: Atlas, text: str = "") -> Answer:
     """Which functions and classes are defined in more than one file that is not a test?"""
     wanted = text.casefold()
-    places: dict[str, list[Definition]] = defaultdict(list)
+    # By language too: code in one cannot use the other's, so neither is a copy to do away with.
+    places: dict[tuple[str, str], list[Definition]] = defaultdict(list)
     for definition in atlas.definitions:
-        if definition.kind not in ("function", "class") or len(definition.parts) > 1:
+        if len(definition.parts) > 1 or definition.kind not in atlas.readers[definition.file].TWICE:
             continue
         name = definition.qualname
-        if atlas.is_test(definition.file) or len(name.lstrip("_")) < 2:
+        if atlas.is_test(definition.file) or len(name.strip("_$")) < 2:
+            continue
+        if name == "main" and len(atlas.readers[definition.file].SIGNS) > 1:
+            # Where a program starts, which each has to call so.
             continue
         if wanted and wanted not in name.casefold():
             continue
-        places[name].append(definition)
+        if not atlas.code[definition.file].get("declares"):
+            places[name, atlas.readers[definition.file].SECTION].append(definition)
     twice = {
         name: found
         for name, found in places.items()
@@ -577,10 +598,10 @@ def duplicates(atlas: Atlas, text: str = "") -> Answer:
     }
     order = sorted(twice, key=lambda name: (-len({d.file for d in twice[name]}), name))
     rows = []
-    for name in order:
+    for name, language in order:
         # One row for each file, at its first definition: overloads in one file are one name.
         first: dict[str, Definition] = {}
-        for definition in twice[name]:
+        for definition in twice[name, language]:
             first.setdefault(definition.file, definition)
         for definition in first.values():
             rows.append(

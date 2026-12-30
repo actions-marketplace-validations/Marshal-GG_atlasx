@@ -4,6 +4,90 @@ Versions are YEAR.MONTH.PATCH, worked out from the `VERSION` file and the releas
 
 ## Unreleased
 
+## 2026.12.10 (2026-12-29)
+
+### A page and the code it describes change together
+
+- A page can say which code it describes, in a comment such as
+  `<!-- atlasx: describes src/app.py src/shop/ -->`. `atlasx check --since <rev>` then reports code
+  that changed without its page, and `atlasx check --staged` does so for the commit being made. A
+  commit whose docs need no change says why in its message: `Docs: none, <why>`.
+- `atlasx hook` has git run the check on each commit. `atlasx hook --check <folder>...` says which
+  repositories do, and for the others why not and what to do: also in a new clone, with husky, lefthook
+  or pre-commit, and where one folder has the hooks of all repositories. `atlasx hook --try` runs the
+  hook on a made-up commit that it has to refuse, and changes nothing.
+- A guide, `docs/01_guide/06_setting_it_up.md`: how to set this up in a new repository or an old one,
+  and what each way of making a commit does.
+- `atlasx check --staged` checks what the commit will hold, not what is on the disk: a page that was
+  changed and not staged does not count, and a file that a page names and that was not added is
+  reported. A merge answers only for what no branch in it had wrong, and `--amend` and `--fixup` count
+  the page that changed in the commit they join.
+- `atlasx pages` lists which page describes each code file, and the code no page describes, which
+  `atlasx check --pages`, or `pages = true` in the settings, reports. `atlasx pages --suggest` names
+  the page that speaks most of that code, as a comment to paste. `atlasx stale` lists the pages whose
+  code has changed since they last did.
+- `--new-only`, or `new-only = true` in the settings: with `--since` and `--staged`, only what the
+  change brought is reported, and a line counts what was wrong before it. A repository with old
+  faults can be checked from today on, and a commit in a large one takes a few seconds, as only the
+  docs that changed are read when no file is gone.
+- The GitHub Action's `pages` and `new-only` inputs, and a `commit-msg` hook for pre-commit,
+  `id: atlasx-commit`.
+
+### Ten more languages
+
+- JavaScript and TypeScript, beside Python, in the atlas and in `atlasx check --since`: functions,
+  classes with their methods, exported constants, interfaces, types and enums. The atlas follows
+  their imports, also through `index` files, `paths` in `tsconfig.json` and the packages of a
+  workspace. With `--since`, a name from these files is reported only when its word is nowhere in the
+  repository any more, except in Markdown files, `.mdx` pages and comments.
+- Dart, Rust, Kotlin, Go, Swift, Java, C and C++, in the same places. What is read of each is in
+  `docs/01_guide/04_languages.md`. A doc may write `Ledger::post`, `Ledger#post` or `ledger!` for what
+  they define.
+- The first index of a large repository is made by several processes at once, one for each core and
+  sixteen at most. What it holds is the same, byte for byte.
+- `atlasx dependents` and `atlasx tests` of a method or a field name the files that use one called
+  that without naming its class, when nothing else is called so: they may depend on it too.
+
+### Names, with `--since`
+
+- A name that only a test, test data or an example defined is reported only in the docs beside that
+  code, and no longer in every doc that writes the same word.
+- A name that went from Python code and that JavaScript or TypeScript code defines now is not
+  reported.
+- A method such as `Ledger.post` is also reported when its class went and another class has a `post`,
+  in Python, JavaScript and TypeScript.
+- Lists of breaking changes, notes in `.changeset`, and changelogs and release notes with more in
+  their file name, such as `release-notes-js.md`, count as docs about the past.
+- Your own git settings for `git grep`, such as `grep.lineNumber`, no longer change what is reported.
+
+### Links and paths
+
+- Docs that become a website: a link to a page by its address, such as `/guide/setup`, `setup` or
+  `setup.html` for `setup.md`, or to a file in `public` or `static`, is not reported when the page or
+  file is there. Links in a README, in a doc at the top of the repository and in `.github` are read
+  as GitHub reads them, as before.
+- Paths written as code that name no file on purpose are not reported: a command such as
+  `./configure`, a part that stands for a name of your own, such as `foo` or `YYYY`, git's own files
+  in `.git`, and what a changelog or release notes name.
+- A path written as code is also looked for from the folders between the doc's own and the top of
+  the repository, as a project inside the repository writes its paths.
+- A folder that only a build makes, such as `web/dist`, is no longer reported when `.gitignore`
+  names it as a folder, `dist/`, and the doc writes it without the slash.
+- Code blocks are skipped however far they are indented, and one in a list ends where the list does.
+- Markdown that tests read, such as that in `testdata`, is not checked, except a README.
+- After more than 20 findings, `atlasx check` lists the files that hold the most.
+
+### Settings
+
+- They can be in a file of their own, `atlasx.toml`, for a repository without a `pyproject.toml`. One
+  that PowerShell wrote, with a mark at its start, is read too.
+- `path-roots` names folders that the paths in the docs may start from, such as that of an app whose
+  commands the docs give as they are run there.
+- `other-repositories` names the repositories the docs speak of. A path in a paragraph that names one
+  of them is looked for there too.
+- In the docs that `records` names, only links are checked: a record of the past names files and code
+  that have gone since. Until now the setting was the atlas's alone.
+
 ## 2026.12.9 (2026-12-21)
 
 - The atlas, a map of your Python code and Markdown docs: `atlasx find`, `dependents`, `docs`,
